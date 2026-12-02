@@ -1,26 +1,191 @@
-import {identity,reply,sameOrigin,sb} from '../_shared/security';
-export const dynamic='force-dynamic';
-const stages=['A verificar','Lead recebido','Encaminhado ao corretor','Em atendimento','Sem retorno do cliente','Visita agendada','Visita realizada','Em negociação','Venda realizada','Venda perdida','Sem atendimento'];
-const fields='id,name,phone,email,development,source,status,broker,captured_at,notes,sale_value,created_at';
-export async function GET(req:Request){
- const u=await identity(req);if(!u||!['admin','marketing'].includes(u.role))return reply({error:'Acesso restrito à equipe autorizada.'},403);
- try{const rows=await sb('/rest/v1/organic_leads?select='+fields+'&order=created_at.desc&limit=1000');return reply({rows});}catch{return reply({error:'Não foi possível consultar os leads.'},503)}
+import { identity, reply, sameOrigin, sb } from '../_shared/security';
+
+export const dynamic = 'force-dynamic';
+
+const stages = [
+  'A verificar',
+  'Lead recebido',
+  'Encaminhado ao corretor',
+  'Em atendimento',
+  'Sem retorno do cliente',
+  'Visita agendada',
+  'Visita realizada',
+  'Em negociação',
+  'Venda realizada',
+  'Venda perdida',
+  'Sem atendimento',
+];
+
+const channels = ['digital_contact', 'plantao_visit'];
+
+const fields = [
+  'id',
+  'name',
+  'phone',
+  'email',
+  'development',
+  'source',
+  'status',
+  'broker',
+  'captured_at',
+  'notes',
+  'sale_value',
+  'created_at',
+  'lead_channel',
+  'nave_uuid',
+  'funnel_stage',
+  'discard_reason',
+  'attendance_count',
+  'appointment_count',
+  'first_contact_at',
+].join(',');
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+const optionalString = (
+  value: unknown,
+  max: number,
+): string | null | undefined => {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || value.length > max) return undefined;
+  return value.trim() || null;
+};
+
+const validDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(Date.parse(`${value}T12:00:00-03:00`));
+
+const normalizePhone = (phone: string | null) => {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 15) return null;
+  if (phone.trim().startsWith('+')) return `+${digits}`;
+  return digits.length === 10 || digits.length === 11
+    ? `+55${digits}`
+    : `+${digits}`;
+};
+
+export async function GET(req: Request) {
+  const user = await identity(req);
+  if (!user || !['admin', 'marketing'].includes(user.role)) {
+    return reply({ error: 'Acesso restrito à equipe autorizada.' }, 403);
+  }
+
+  try {
+    const rows = await sb(
+      `/rest/v1/organic_leads?select=${fields}&order=created_at.desc&limit=1000`,
+    );
+    return reply({ rows });
+  } catch {
+    return reply({ error: 'Não foi possível consultar os leads.' }, 503);
+  }
 }
-async function save(req:Request,edit:boolean){
- if(!sameOrigin(req))return reply({error:'Origem inválida'},403);
- const u=await identity(req);if(!u||!['admin','marketing'].includes(u.role))return reply({error:'Sem permissão'},403);
- let raw:unknown;try{const t=await req.text();if(t.length>20000)return reply({error:'Dados muito extensos'},413);raw=JSON.parse(t)}catch{return reply({error:'Dados inválidos'},400)}
- if(!raw||typeof raw!=='object'||Array.isArray(raw))return reply({error:'Dados inválidos'},400);
- const x=raw as Record<string,unknown>;
- const str=(k:string,max:number)=>typeof x[k]==='string'&&String(x[k]).length<=max?String(x[k]).trim():null;
- const name=str('name',200),phone=str('phone',40),development=str('development',200),status=str('status',80),email=str('email',254),broker=str('broker',200),notes=str('notes',4000),date=str('captured_at',40);
- if(!name||!phone||!development||!status||!stages.includes(status)||!/^\+?[\d ()-]{8,30}$/.test(phone)||phone.replace(/\D/g,'').length<8||phone.replace(/\D/g,'').length>15||email===null||broker===null||notes===null||date===null||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||(date&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date)))))return reply({error:'Confira os campos obrigatórios e os formatos.'},400);
- const digits=phone.replace(/\D/g,'');const normalized=phone.startsWith('+')?'+'+digits:(digits.length===10||digits.length===11)?'+55'+digits:'+'+digits;
- const sale=x.sale_value===null||x.sale_value===''?null:typeof x.sale_value==='number'?x.sale_value:NaN;
- if(sale!==null&&(!Number.isFinite(sale)||sale<0||sale>999999999999))return reply({error:'Valor de venda inválido'},400);
- const id=str('id',36);if(edit&&(!id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))return reply({error:'Identificador inválido'},400);
- const body={name,phone:normalized,email:email||null,development,status,broker:broker||null,notes:notes||null,captured_at:date?date+'T12:00:00-03:00':null,sale_value:status==='Venda realizada'?sale:null,source:'Instagram orgânico'};
- try{const rows=await sb('/rest/v1/organic_leads'+(edit?'?id=eq.'+id:''),{method:edit?'PATCH':'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(body)});return rows?.length?reply({ok:true}):reply({error:'Registro não encontrado'},404)}catch(e){return reply({error:e instanceof Error&&e.message.endsWith('409')?'Já existe um lead com esse telefone e empreendimento.':'Não foi possível salvar.'},e instanceof Error&&e.message.endsWith('409')?409:503)}
-}
-export async function POST(req:Request){return save(req,false)}
-export async function PATCH(req:Request){return save(req,true)}
+
+async function save(req: Request, edit: boolean) {
+  if (!sameOrigin(req)) return reply({ error: 'Origem inválida.' }, 403);
+
+  const user = await identity(req);
+  if (!user || !['admin', 'marketing'].includes(user.role)) {
+    return reply({ error: 'Sem permissão.' }, 403);
+  }
+
+  let raw: unknown;
+  try {
+    const text = await req.text();
+    if (text.length > 20000) {
+      return reply({ error: 'Dados muito extensos.' }, 413);
+    }
+    raw = JSON.parse(text);
+  } catch {
+    return reply({ error: 'Dados inválidos.' }, 400);
+  }
+
+  if (!isRecord(raw)) return reply({ error: 'Dados inválidos.' }, 400);
+
+  const x = raw;
+  const read = (key: string, max: number) => optionalString(x[key], max);
+
+  const name = read('name', 200);
+  const rawPhone = read('phone', 40);
+  const email = read('email', 254);
+  const development = read('development', 200);
+  const status = read('status', 80);
+  const broker = read('broker', 200);
+  const notes = read('notes', 4000);
+  const capturedAt = read('captured_at', 40);
+  const source = read('source', 100) ?? 'Instagram orgânico';
+  const leadChannel = read('lead_channel', 40) ?? 'digital_contact';
+  const naveUuid = read('nave_uuid', 120);
+  const funnelStage = read('funnel_stage', 120);
+  const discardReason = read('discard_reason', 500);
+  const firstContactAt = read('first_contact_at', 40);
+
+  if (
+    name === undefined ||
+    !name ||
+    rawPhone === undefined ||
+    email === undefined ||
+    development === undefined ||
+    !development ||
+    status === undefined ||
+    !status ||
+    !stages.includes(status) ||
+    broker === undefined ||
+    notes === undefined ||
+    capturedAt === undefined ||
+    source === undefined ||
+    leadChannel === undefined ||
+    !channels.includes(leadChannel) ||
+    naveUuid === undefined ||
+    funnelStage === undefined ||
+    discardReason === undefined ||
+    firstContactAt === undefined
+  ) {
+    return reply({ error: 'Confira os campos obrigatórios e os formatos.' }, 400);
+  }
+
+  if (leadChannel === 'digital_contact' && !rawPhone) {
+    return reply(
+      { error: 'Informe o telefone para leads de contato digital.' },
+      400,
+    );
+  }
+
+  const phone = normalizePhone(rawPhone);
+  if (rawPhone && !phone) {
+    return reply({ error: 'Telefone inválido.' }, 400);
+  }
+
+  if (
+    email &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    return reply({ error: 'E-mail inválido.' }, 400);
+  }
+
+  if (capturedAt && !validDate(capturedAt)) {
+    return reply({ error: 'Data de entrada inválida.' }, 400);
+  }
+
+  if (
+    firstContactAt &&
+    !/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(firstContactAt)
+  ) {
+    return reply({ error: 'Data do primeiro contato inválida.' }, 400);
+  }
+
+  const count = (key: string): number | null | undefined => {
+    const value = x[key];
+    if (value === undefined) return null;
+    if (value === null || value === '') return null;
+    if (
+      typeof value !== 'number' ||
+      !Number.isInteger(value) ||
+      value < 0 ||
+      value > 100000
+    ) {
+      return undefined;
+    }
+    return value;
+  };
