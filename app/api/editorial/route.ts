@@ -5,7 +5,9 @@ export const maxDuration = 60;
 type Media = {is_shared_to_feed?:boolean;id:string;caption?:string;media_type?:string;media_product_type?:string;media_url?:string;thumbnail_url?:string;permalink?:string;timestamp?:string};
 type GraphPage = {data?:Media[];paging?:{next?:string;cursors?:{after?:string}};error?:{code?:number}};
 export async function GET(req:Request){
- if(!await identity(req))return deniedReply({error:"Acesso não autorizado"},401);
+ const publicView=new URL(req.url).searchParams.get('public')==='1';
+ if(publicView&&process.env.VERCEL_ENV!=='preview')return deniedReply({error:'Consulta pública indisponível'},403);
+ if(!publicView&&!await identity(req))return deniedReply({error:"Acesso não autorizado"},401);
  const token=(process.env.VERCEL_ENV==='preview'?process.env.INSTAGRAM_PREVIEW_ACCESS_TOKEN:process.env.INSTAGRAM_ACCESS_TOKEN)?.trim();
  const account=process.env.INSTAGRAM_ACCOUNT_ID?.trim();
  const headers={'Cache-Control':'private, no-store'};
@@ -21,6 +23,15 @@ export async function GET(req:Request){
    for(const m of j.data)if(m.id&&m.timestamp)items.set(m.id,{id:m.id,is_shared_to_feed:typeof m.is_shared_to_feed==='boolean'?m.is_shared_to_feed:undefined,caption:m.caption,media_type:m.media_type,media_product_type:m.media_product_type,media_url:m.media_type==='IMAGE'||m.media_type==='CAROUSEL_ALBUM'?m.media_url:undefined,thumbnail_url:m.thumbnail_url,permalink:m.permalink,timestamp:m.timestamp});
    if(!j.paging?.next){complete=true;break;}after=j.paging.cursors?.after;if(!after||seen.has(after))break;seen.add(after);
   }
-  return NextResponse.json({items:[...items.values()],complete,updatedAt:new Date().toISOString()},{headers});
+  const visible=[...items.values()].filter(m=>{
+   if(!publicView)return true;
+   try {
+    const p=new URL(m.permalink||'');
+    if(p.protocol!=='https:'||!['www.instagram.com','instagram.com'].includes(p.hostname)||!/^\/(p|reel|tv)\/[A-Za-z0-9_-]+\/?$/.test(p.pathname))return false;
+    return m.media_product_type==='FEED'||(m.media_product_type==='REELS'&&m.is_shared_to_feed===true);
+   } catch {return false;}
+  });
+  const result=publicView?visible.map(({id,caption,media_type,media_product_type,is_shared_to_feed,permalink,timestamp})=>({id,caption,media_type,media_product_type,is_shared_to_feed,permalink,timestamp})):visible;
+  return NextResponse.json({items:result,complete,updatedAt:new Date().toISOString()},{headers});
  }catch(e){return NextResponse.json({error:e instanceof Error&&e.message.startsWith('Meta recusou')?e.message:'Não foi possível consultar o Instagram. Tente novamente.'},{status:502,headers});}
 }
