@@ -29,9 +29,15 @@ const leadFields: Array<[string, string, (string[] | string)?]> = [
 const fields: Record<Exclude<Kind, "leads">, Array<[string, string, (string[] | string)?]>> = {
   pubs: [["name", "Título"], ["emp", "Empreendimento", E], ["date", "Data", "date"], ["format", "Formato", ["Reels", "Stories", "Carrossel", "Feed"]], ["status", "Status", ["Planejado", "Em produção", "Aguardando aprovação", "Aprovado", "Publicado"]], ["owner", "Responsável"], ["link", "Link da publicação"]],
   campaigns: [["name", "Campanha"], ["emp", "Empreendimento", E], ["date", "Data", "date"], ["platform", "Plataforma", ["Meta Ads", "Google Ads", "Outros"]], ["budget", "Orçamento", "number"], ["spent", "Investido", "number"], ["results", "Leads pagos", "number"]],
-  actions: [["name", "Ação"], ["emp", "Empreendimento", E], ["date", "Data", "date"], ["owner", "Responsável"], ["note", "Descrição"], ["link", "Evidência / link"]]
+  actions: [["name", "Ação"], ["category", "Categoria"], ["emp", "Empreendimento", ["", ...E]], ["date", "Data", "date"], ["owner", "Responsável"], ["note", "Descrição"], ["link", "Evidência / link"]]
 };
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+const addedActions: Row[] = [
+  { id: "action-2026-confraternizacao", name: "Produção de vídeo institucional de fim de ano para a confraternização", emp: "", date: "", owner: "", category: "Institucional", note: "", link: "" },
+  { id: "action-2026-painel-led", name: "Atualização do vídeo do painel de LED da Zona Sul", emp: "Zona Sul", date: "", owner: "", category: "Comunicação visual", note: "", link: "" },
+  { id: "action-2026-obras-youtube", name: "Produção de vídeos de evolução de obras em formato horizontal para o YouTube", emp: "", date: "", owner: "", category: "Produção audiovisual", note: "", link: "" },
+  { id: "action-2026-estudio-adolfo", name: "Gravação de vídeos com os corretores no Estúdio da Adolfo", emp: "", date: "", owner: "", category: "Produção de conteúdo", note: "", link: "" }
+];
 const seed = (): DB => {
   const date = today();
   return {
@@ -73,9 +79,11 @@ export default function Hub({ mode }: { mode: "overview" | Kind | "pipeline" }) 
     try {
       const saved = JSON.parse(localStorage.getItem("vitta-hub-v2-demo") || "null");
       const base = saved || seed();
-      setDb({ ...seed(), ...base, leads: [] });
-    } catch { setDb(seed()); }
-    setMonth(today().slice(0, 7));
+      const previousActions: Row[] = Array.isArray(base.actions) ? base.actions : seed().actions;
+      const actions = [...previousActions, ...addedActions.filter(action => !previousActions.some(row => row.id === action.id || String(row.name || "").trim().toLowerCase() === action.name.toLowerCase()))];
+      setDb({ ...seed(), ...base, actions, leads: [] });
+    } catch { const initial = seed(); setDb({ ...initial, actions: [...initial.actions, ...addedActions] }); }
+    setMonth(mode === "actions" ? "" : today().slice(0, 7));
   }, []);
   useEffect(() => {
     if (!["overview", "leads", "pipeline"].includes(mode)) return;
@@ -187,11 +195,11 @@ export default function Hub({ mode }: { mode: "overview" | Kind | "pipeline" }) 
       <section className="hub-panel"><h2>Resultados por corretor</h2>{Array.from(new Set(l.map(row => row.broker).filter(Boolean))).map(broker => <p key={broker}>{broker} · {l.filter(row => row.broker === broker).length} oportunidades · {l.filter(row => row.broker === broker && row.status === "Venda realizada").length} vendas</p>)}{!l.some(row => row.broker) && <p>Os corretores serão exibidos quando os atendimentos forem atribuídos.</p>}</section>
     </>}
     {mode === "campaigns" && <><PaidCampaigns /><h2>Controle manual demonstrativo (separado da Meta)</h2>{cards([["Orçamento", money(sum("budget"))], ["Investido", money(sum("spent"))], ["Saldo", money(sum("budget") - sum("spent"))], ["Custo por lead pago", sum("results") ? money(sum("spent") / sum("results")) : "—"]])}<section className="hub-panel"><button onClick={() => open("campaigns")}>+ Nova campanha</button>{table("campaigns", c, ["name", "emp", "platform", "budget", "spent", "results"])}</section></>}
-    {mode === "actions" && <section className="hub-panel"><button onClick={() => open("actions")}>+ Nova ação</button>{a.map(row => <div className="hub-card" key={row.id}><small>{row.date} · {row.emp}</small><h3>{row.name}</h3><p>{row.note}</p><p>{row.owner}</p><button className="secondary" onClick={() => open("actions", row)}>Editar</button></div>)}</section>}
+    {mode === "actions" && <section className="hub-panel"><button onClick={() => open("actions")}>+ Nova ação</button>{a.map(row => <div className="hub-card" key={row.id}><small>{row.date || "Data não informada"} · {row.emp || "Empreendimento não informado"}</small><h3>{row.name}</h3>{row.category && <p>{row.category}</p>}<p>{row.note}</p><p>{row.owner}</p><button className="secondary" onClick={() => open("actions", row)}>Editar</button></div>)}</section>}
     {modal && <div className="hub-modal"><form onSubmit={save}><h2>{modal.row.id ? "Editar" : "Novo"} {modal.kind === "leads" ? "lead orgânico" : "registro demonstrativo"}</h2>
       {(modal.kind === "leads" ? leadFields : fields[modal.kind as Exclude<Kind, "leads">]).map(([key, label, type]) => <label key={key}>{label}
         {Array.isArray(type) ? <select name={key} defaultValue={modal.row[key] ?? (key === "lead_channel" ? "digital_contact" : type[0])}>{type.map(value => <option key={value} value={value}>{key === "lead_channel" ? channelLabel(value) : value || "Selecione"}</option>)}</select>
-          : <input name={key} type={type || "text"} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} defaultValue={modal.row[key] || ""} required={modal.kind === "leads" ? ["name", "development", "status"].includes(key) : ["name", "date", "budget", "spent", "results"].includes(key)} />}
+          : <input name={key} type={type || "text"} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} defaultValue={modal.row[key] || ""} required={modal.kind === "leads" ? ["name", "development", "status"].includes(key) : (modal.kind === "actions" ? key === "name" : ["name", "date", "budget", "spent", "results"].includes(key))} />}
       </label>)}
       {modal.kind === "leads" && <p className="hub-note">Para visitas ao plantão, o telefone é opcional. Para leads digitais, a API exige telefone.</p>}
       {modal.row.history && <pre style={{ whiteSpace: "pre-wrap" }}>{modal.row.history}</pre>}
