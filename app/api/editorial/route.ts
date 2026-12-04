@@ -31,7 +31,8 @@ export async function GET(req:Request){
     return m.media_product_type==='FEED'||(m.media_product_type==='REELS'&&m.is_shared_to_feed===true);
    } catch {return false;}
   });
-  const result=publicView?visible.map(({id,caption,media_type,media_product_type,is_shared_to_feed,permalink,timestamp})=>({id,caption,media_type,media_product_type,is_shared_to_feed,permalink,timestamp})):visible;
+  const publicImage=(value?:string)=>{try{const u=new URL(value||'');return u.protocol==='https:'&&/(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(u.hostname)&&!u.username&&!u.password?u.href:undefined;}catch{return undefined;}};
+  const result=publicView?visible.map(({id,caption,media_type,media_product_type,is_shared_to_feed,permalink,timestamp,media_url,thumbnail_url})=>({id,caption,media_type,media_product_type,is_shared_to_feed,permalink,timestamp,media_url:publicImage(media_url),thumbnail_url:publicImage(thumbnail_url)})):visible;
   return NextResponse.json({items:result,complete,updatedAt:new Date().toISOString()},{headers});
  }catch(e){return NextResponse.json({error:e instanceof Error&&e.message.startsWith('Meta recusou')?e.message:'Não foi possível consultar o Instagram. Tente novamente.'},{status:502,headers});}
 }

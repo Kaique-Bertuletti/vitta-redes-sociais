@@ -6,16 +6,27 @@ const metrics=['views','reach','likes','comments','shares','saved','total_intera
 type Row=Record<string,unknown>;
 const num=(x:unknown):number|null=>typeof x==='number'&&Number.isFinite(x)?x:null;
 export async function GET(req:Request){
- if(!await identity(req))return deniedReply({error:"Acesso não autorizado"},401);
+ const publicView=new URL(req.url).searchParams.get('public')==='1';
+ if(publicView&&process.env.VERCEL_ENV!=='preview')return deniedReply({error:'Consulta pública indisponível'},403);
+ if(!publicView&&!await identity(req))return deniedReply({error:'Acesso não autorizado'},401);
  const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
  if(process.env.VERCEL_ENV==='production')return reply({error:'Somente Preview.'},403);
  const token=process.env.INSTAGRAM_PREVIEW_ACCESS_TOKEN?.trim(), account=process.env.INSTAGRAM_ACCOUNT_ID?.trim();
  const id=new URL(req.url).searchParams.get('id')||'';
- if(!token||!account)return reply({error:'Credencial Instagram Preview indisponível.'},503);
+ if(!token||!account||!/^\d+$/.test(account))return reply({error:'Credencial Instagram Preview indisponível.'},503);
  if(!/^\d{1,30}$/.test(id))return reply({error:'ID inválido.'},400);
  async function graph(path:string,params:Record<string,string>){const url=new URL(base+path);for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);const r=await fetch(url,{headers:{Authorization:`Bearer ${token}`},cache:'no-store',signal:AbortSignal.timeout(6500)});const j=await r.json();if(!r.ok||j.error)throw Error(`Meta: ${j.error?.code??r.status}`);return j;}
  try{
   const info=await graph(id,{fields:'id,username,owner,media_product_type,media_type,permalink'});
+  if(publicView){
+   if(String(info.id)!==id||String(info.owner?.id??info.owner)!==account)return reply({error:'Publicação indisponível para consulta pública.'},403);
+   let publicLink=false;try{const p=new URL(info.permalink||'');publicLink=p.protocol==='https:'&&['www.instagram.com','instagram.com'].includes(p.hostname)&&/^\/(p|reel|tv)\/[A-Za-z0-9_-]+\/?$/.test(p.pathname);}catch{}
+   if(!publicLink)return reply({error:'Publicação indisponível para consulta pública.'},403);
+   if(info.media_product_type==='REELS'){
+    const distribution=await graph(id,{fields:'id,is_shared_to_feed'});
+    if(String(distribution.id)!==id||distribution.is_shared_to_feed!==true)return reply({error:'Publicação indisponível para consulta pública.'},403);
+   }else if(info.media_product_type!=='FEED')return reply({error:'Publicação indisponível para consulta pública.'},403);
+  }
   if(String(info.owner?.id??info.owner)!==account&&String(info.username??'').toLowerCase()!=='vittaemsaopaulo')return reply({error:'Não foi possível confirmar a propriedade da mídia.'},403);
   const organic:Record<string,number|null>=Object.fromEntries(metrics.map(k=>[k,null]));const total:Record<string,number|null>={views:null,likes:null,comments:null,shares:null,saved:null};const notes:string[]=[];
   const results=await Promise.allSettled([
