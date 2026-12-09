@@ -142,10 +142,10 @@ function LeadsContent({ role }: { role: string }) {
       if (!guest) { const session = await fetch('/api/editorial-login',{method:'PUT',cache:'no-store'}); if (!session.ok) throw new Error('Sessão indisponível.'); }
       const response = await fetch(guest ? '/api/organic-leads?public=1' : '/api/organic-leads', { cache: 'no-store' });
       const json = await response.json();
-      if (!response.ok || !Array.isArray(guest ? json.groups : json.rows)) {
+      if (!response.ok || !Array.isArray(json.rows) || (guest && !Array.isArray(json.groups))) {
         throw new Error(json.error || 'Falha na consulta dos leads.');
       }
-      if (guest) { setRows([]); setGroups(json.groups); } else { setGroups([]); setRows(json.rows); }
+      if (guest) { setRows(json.rows); setGroups(json.groups); } else { setGroups([]); setRows(json.rows); }
     } catch (cause) {
       setRows([]);
       setGroups([]);
@@ -172,13 +172,13 @@ function LeadsContent({ role }: { role: string }) {
       (!status || row.status === status) &&
       (!channel || row.lead_channel === channel) &&
       (!query ||
-        [
+        (guest ? row.development.toLowerCase().includes(query.toLowerCase()) : [
           row.name,
           row.phone || '',
           row.development,
           row.broker || '',
           row.nave_uuid || '',
-        ].some((value) => value.toLowerCase().includes(query.toLowerCase()))),
+        ].some((value) => value.toLowerCase().includes(query.toLowerCase())))),
   );
 
   const metricRows = guest ? groups.filter(g => (!project || g.development === project) && (!status || g.status === status) && (!channel || g.lead_channel === channel) && (!query || g.development.toLowerCase().includes(query.toLowerCase()))) : filtered.map(r=>({development:r.development,lead_channel:r.lead_channel,status:r.status,count:1,vgv:Number(r.sale_value || 0)}));
@@ -463,7 +463,8 @@ function LeadsContent({ role }: { role: string }) {
 
           <section className="hub-panel">
             <h2>Acompanhamento individual</h2>
-            {guest ? <p>Entre com sua conta autorizada para consultar os registros individuais.</p> : <div className="hub-table">
+            {guest && <p className="leads-muted">Consulta sem login. Identificação e contatos reservados à equipe autorizada.</p>}
+            <div className="hub-table">
               <table>
                 <thead>
                   <tr>
@@ -496,10 +497,10 @@ function LeadsContent({ role }: { role: string }) {
                         )}
                       </td>
                       <td>{channelLabel(row.lead_channel)}</td>
-                      <td>{row.phone || 'Não informado'}</td>
+                      <td>{guest ? 'Reservado' : row.phone || 'Não informado'}</td>
                       <td>{row.development}</td>
-                      <td>{fmt(row.captured_at)}</td>
-                      <td>{row.broker || 'A definir'}</td>
+                      <td>{guest ? 'Reservado' : fmt(row.captured_at)}</td>
+                      <td>{guest ? 'Reservado' : row.broker || 'A definir'}</td>
                       <td>
                         <span
                           className={`leads-status ${
@@ -516,19 +517,19 @@ function LeadsContent({ role }: { role: string }) {
                       <td>{row.attendance_count ?? '—'}</td>
                       <td>{row.appointment_count ?? '—'}</td>
                       <td>
-                        <button
+                        {guest ? <span>Consulta</span> : <button
                           className="secondary"
                           onClick={() => edit(row)}
                         >
                           {canEdit ? "Ver / editar" : "Ver"}
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               {!filtered.length && <p>Nenhum lead encontrado.</p>}
-            </div>}
+            </div>
           </section>
         </>
       )}

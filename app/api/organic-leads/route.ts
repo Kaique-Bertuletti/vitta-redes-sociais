@@ -80,7 +80,7 @@ export async function GET(req: Request) {
   const user = await identity(req);
   if (new URL(req.url).searchParams.get('public') === '1') {
     try {
-      const rows = await sb('/rest/v1/organic_leads?select=development,lead_channel,status,sale_value&order=created_at.desc&limit=1000');
+      const rows = await sb('/rest/v1/organic_leads?select=development,lead_channel,status,sale_value,attendance_count,appointment_count&order=created_at.desc&limit=1000');
       const groups = new Map<string, {development:string;lead_channel:string;status:string;count:number;vgv:number}>();
       for (const row of rows) {
         const development = String(row.development || 'Não informado');
@@ -92,7 +92,20 @@ export async function GET(req: Request) {
         if (status === 'Venda realizada') group.vgv += Number(row.sale_value || 0);
         groups.set(key,group);
       }
-      return reply({groups:Array.from(groups.values())});
+      // Public projection: never return original identifiers or contact information.
+      const publicRows = rows.map((row: Record<string, unknown>, index: number) => ({
+        id: `public-${index + 1}`,
+        name: `Lead ${index + 1}`,
+        phone: null, email: null, broker: null, nave_uuid: null, notes: null,
+        captured_at: null, created_at: '', first_contact_at: null,
+        source: '', funnel_stage: null, discard_reason: null, sale_value: null,
+        development: String(row.development || 'Não informado'),
+        lead_channel: row.lead_channel === 'plantao_visit' ? 'plantao_visit' : 'digital_contact',
+        status: typeof row.status === 'string' && stages.includes(row.status) ? row.status : 'A verificar',
+        attendance_count: typeof row.attendance_count === 'number' ? row.attendance_count : null,
+        appointment_count: typeof row.appointment_count === 'number' ? row.appointment_count : null,
+      }));
+      return reply({groups:Array.from(groups.values()), rows:publicRows});
     } catch { return reply({error:'Não foi possível consultar os indicadores.'},503); }
   }
   if (!user || !['admin', 'marketing', 'diretoria'].includes(user.role)) {
