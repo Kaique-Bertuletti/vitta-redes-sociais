@@ -112,14 +112,15 @@ const asNumber = (value: string) =>
 
 export default function OrganicLeads() {
   return (
-    <EditorialAccess>
-      {(role) => <LeadsContent role={role} />}
+    <EditorialAccess allowGuest persistent leadsMode>
+      {(role) => <LeadsContent key={role} role={role} />}
     </EditorialAccess>
   );
 }
 
 function LeadsContent({ role }: { role: string }) {
   const [rows, setRows] = useState<Lead[]>([]);
+  const [groups, setGroups] = useState<{development:string;lead_channel:LeadChannel;status:string;count:number;vgv:number}[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -130,20 +131,24 @@ function LeadsContent({ role }: { role: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
 
-  const allowed = ['admin', 'marketing'].includes(role);
+  const allowed = ['admin', 'marketing', 'diretoria'].includes(role);
+  const canEdit = ['admin', 'marketing'].includes(role);
+  const guest = !allowed;
 
   async function load() {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/organic-leads', { cache: 'no-store' });
+      if (!guest) { const session = await fetch('/api/editorial-login',{method:'PUT',cache:'no-store'}); if (!session.ok) throw new Error('Sessão indisponível.'); }
+      const response = await fetch(guest ? '/api/organic-leads?public=1' : '/api/organic-leads', { cache: 'no-store' });
       const json = await response.json();
-      if (!response.ok || !Array.isArray(json.rows)) {
+      if (!response.ok || !Array.isArray(guest ? json.groups : json.rows)) {
         throw new Error(json.error || 'Falha na consulta dos leads.');
       }
-      setRows(json.rows);
+      if (guest) { setRows([]); setGroups(json.groups); } else { setGroups([]); setRows(json.rows); }
     } catch (cause) {
       setRows([]);
+      setGroups([]);
       setError(
         cause instanceof Error ? cause.message : 'Falha na consulta dos leads.',
       );
@@ -153,12 +158,12 @@ function LeadsContent({ role }: { role: string }) {
   }
 
   useEffect(() => {
-    if (allowed) void load();
-  }, [allowed]);
+    void load();
+  }, [role]);
 
   const projects = useMemo(
-    () => Array.from(new Set(rows.map((row) => row.development))).sort(),
-    [rows],
+    () => Array.from(new Set((guest ? groups : rows).map((row) => row.development))).sort(),
+    [rows, groups, guest],
   );
 
   const filtered = rows.filter(
@@ -176,30 +181,17 @@ function LeadsContent({ role }: { role: string }) {
         ].some((value) => value.toLowerCase().includes(query.toLowerCase()))),
   );
 
-  const digital = filtered.filter(
-    (row) => row.lead_channel !== 'plantao_visit',
-  );
-  const visits = filtered.filter(
-    (row) => row.lead_channel === 'plantao_visit',
-  );
-  const sold = filtered.filter((row) => row.status === 'Venda realizada');
-  const digitalSales = digital.filter(
-    (row) => row.status === 'Venda realizada',
-  );
-  const visitSales = visits.filter((row) => row.status === 'Venda realizada');
-  const confirmedLosses = filtered.filter(
-    (row) => row.status === 'Venda perdida',
-  );
-  const confirmedConversion =
-    filtered.length > 0
-      ? `${((sold.length / filtered.length) * 100)
-          .toFixed(1)
-          .replace('.', ',')}%`
-      : '—';
-  const confirmedVgv = sold.reduce(
-    (total, row) => total + Number(row.sale_value || 0),
-    0,
-  );
+  const metricRows = guest ? groups.filter(g => (!project || g.development === project) && (!status || g.status === status) && (!channel || g.lead_channel === channel) && (!query || g.development.toLowerCase().includes(query.toLowerCase()))) : filtered.map(r=>({development:r.development,lead_channel:r.lead_channel,status:r.status,count:1,vgv:Number(r.sale_value || 0)}));
+  const count = (items: typeof metricRows) => items.reduce((n,r)=>n+r.count,0);
+  const digital = metricRows.filter(r=>r.lead_channel !== 'plantao_visit');
+  const visits = metricRows.filter(r=>r.lead_channel === 'plantao_visit');
+  const sold = metricRows.filter(r=>r.status === 'Venda realizada');
+  const digitalSales = digital.filter(r=>r.status === 'Venda realizada');
+  const visitSales = visits.filter(r=>r.status === 'Venda realizada');
+  const confirmedLosses = metricRows.filter(r=>r.status === 'Venda perdida');
+  const total = count(metricRows);
+  const confirmedConversion = total ? `${((count(sold)/total)*100).toFixed(1).replace('.', ',')}%` : '—';
+  const confirmedVgv = sold.reduce((n,r)=>n+r.vgv,0);
 
   function edit(row: Lead) {
     setNotice('');
@@ -228,7 +220,7 @@ function LeadsContent({ role }: { role: string }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || busy) return;
+    if (!draft || busy || !canEdit) return;
 
     if (draft.lead_channel === 'digital_contact' && !draft.phone.trim()) {
       setNotice('Informe o telefone para leads digitais.');
@@ -238,6 +230,7 @@ function LeadsContent({ role }: { role: string }) {
     setBusy(true);
     setNotice('');
     try {
+      const session = await fetch('/api/editorial-login',{method:'PUT',cache:'no-store'}); if (!session.ok) throw new Error('Sessão indisponível.');
       const payload = {
         ...draft,
         phone: draft.phone.trim() || null,
@@ -298,24 +291,12 @@ function LeadsContent({ role }: { role: string }) {
     </label>
   );
 
-  if (!allowed) {
-    return (
-      <main className="hub-main">
-        <header>
-          <h1>Leads orgânicos</h1>
-          Acesso restrito à equipe de marketing
-        </header>
-        <p>Seu perfil não possui acesso aos contatos pessoais.</p>
-      </main>
-    );
-  }
-
   const metricCards: Array<[string, string | number]> = [
-    ['Leads digitais', digital.length],
-    ['Visitas ao plantão', visits.length],
-    ['Total consolidado', filtered.length],
-    ['Vendas confirmadas', sold.length],
-    ['Perdas confirmadas', confirmedLosses.length],
+    ['Leads digitais', count(digital)],
+    ['Visitas ao plantão', count(visits)],
+    ['Total consolidado', total],
+    ['Vendas confirmadas', count(sold)],
+    ['Perdas confirmadas', count(confirmedLosses)],
     ['Conversão confirmada / total', confirmedConversion],
     ['VGV confirmado', brl(confirmedVgv)],
   ];
@@ -335,14 +316,14 @@ function LeadsContent({ role }: { role: string }) {
 
       <section className="hub-panel">
         <div className="hub-tools">
-          <button
+          {canEdit && <button
             onClick={() => {
               setNotice('');
               setDraft({ ...blank });
             }}
           >
             + Cadastrar lead
-          </button>
+          </button>}
           <button
             className="secondary"
             onClick={() => void load()}
@@ -352,7 +333,7 @@ function LeadsContent({ role }: { role: string }) {
           </button>
           <input
             aria-label="Buscar lead"
-            placeholder="Buscar nome, telefone, corretor ou UUID NAVE"
+            placeholder={guest ? "Buscar empreendimento" : "Buscar nome, telefone, corretor ou UUID NAVE"}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -394,7 +375,7 @@ function LeadsContent({ role }: { role: string }) {
           <p>Carregando dados reais do Supabase…</p>
         ) : error ? (
           <p role="alert">
-            {error} Entre novamente se a sessão expirou.
+            {error} {!guest && "Entre novamente se a sessão expirou."}
           </p>
         ) : (
           <>
@@ -424,16 +405,16 @@ function LeadsContent({ role }: { role: string }) {
                   item.value === 'plantao_visit' ? visits : digital;
                 const categorySold =
                   item.value === 'plantao_visit' ? visitSales : digitalSales;
-                const conversion = categoryRows.length
-                  ? `${((categorySold.length / categoryRows.length) * 100)
+                const conversion = count(categoryRows)
+                  ? `${((count(categorySold) / count(categoryRows)) * 100)
                       .toFixed(1)
                       .replace('.', ',')}%`
                   : '—';
                 return (
                   <div className="hub-card" key={item.value}>
                     <b>{item.label}</b>
-                    <strong>{categoryRows.length} oportunidades</strong>
-                    <span>{categorySold.length} vendas · conversão {conversion}</span>
+                    <strong>{count(categoryRows)} oportunidades</strong>
+                    <span>{count(categorySold)} vendas · conversão {conversion}</span>
                   </div>
                 );
               })}
@@ -445,20 +426,18 @@ function LeadsContent({ role }: { role: string }) {
             {projects
               .filter((value) => !project || value === project)
               .map((value) => {
-                const count = filtered.filter(
-                  (row) => row.development === value,
-                ).length;
+                const projectCount = count(metricRows.filter(row => row.development === value));
                 return (
                   <div key={value}>
                     <div className="leads-between">
                       <span>{value}</span>
-                      <b>{count}</b>
+                      <b>{projectCount}</b>
                     </div>
                     <div className="hub-bar">
                       <span
                         style={{
                           width: `${
-                            filtered.length ? (count / filtered.length) * 100 : 0
+                            total ? (projectCount / total) * 100 : 0
                           }%`,
                         }}
                       />
@@ -475,7 +454,7 @@ function LeadsContent({ role }: { role: string }) {
                 <div className="hub-card" key={stage}>
                   {stage}
                   <strong>
-                    {filtered.filter((row) => row.status === stage).length}
+                    {count(metricRows.filter((row) => row.status === stage))}
                   </strong>
                 </div>
               ))}
@@ -484,7 +463,7 @@ function LeadsContent({ role }: { role: string }) {
 
           <section className="hub-panel">
             <h2>Acompanhamento individual</h2>
-            <div className="hub-table">
+            {guest ? <p>Entre com sua conta autorizada para consultar os registros individuais.</p> : <div className="hub-table">
               <table>
                 <thead>
                   <tr>
@@ -541,7 +520,7 @@ function LeadsContent({ role }: { role: string }) {
                           className="secondary"
                           onClick={() => edit(row)}
                         >
-                          Ver / editar
+                          {canEdit ? "Ver / editar" : "Ver"}
                         </button>
                       </td>
                     </tr>
@@ -549,7 +528,7 @@ function LeadsContent({ role }: { role: string }) {
                 </tbody>
               </table>
               {!filtered.length && <p>Nenhum lead encontrado.</p>}
-            </div>
+            </div>}
           </section>
         </>
       )}
@@ -653,9 +632,9 @@ function LeadsContent({ role }: { role: string }) {
             {notice && <p role="alert">{notice}</p>}
 
             <div className="hub-tools">
-              <button disabled={busy}>
+              {canEdit && <button disabled={busy}>
                 {busy ? 'Salvando…' : 'Salvar'}
-              </button>
+              </button>}
               <button
                 type="button"
                 className="secondary"

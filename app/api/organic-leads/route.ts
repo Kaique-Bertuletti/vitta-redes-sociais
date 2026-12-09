@@ -78,7 +78,24 @@ function readCount(input: Input, key: string): number | null | undefined {
 
 export async function GET(req: Request) {
   const user = await identity(req);
-  if (!user || !['admin', 'marketing'].includes(user.role)) {
+  if (new URL(req.url).searchParams.get('public') === '1') {
+    try {
+      const rows = await sb('/rest/v1/organic_leads?select=development,lead_channel,status,sale_value&order=created_at.desc&limit=1000');
+      const groups = new Map<string, {development:string;lead_channel:string;status:string;count:number;vgv:number}>();
+      for (const row of rows) {
+        const development = String(row.development || 'Não informado');
+        const lead_channel = row.lead_channel === 'plantao_visit' ? 'plantao_visit' : 'digital_contact';
+        const status = stages.includes(row.status) ? row.status : 'A verificar';
+        const key = JSON.stringify([development,lead_channel,status]);
+        const group = groups.get(key) || {development,lead_channel,status,count:0,vgv:0};
+        group.count++;
+        if (status === 'Venda realizada') group.vgv += Number(row.sale_value || 0);
+        groups.set(key,group);
+      }
+      return reply({groups:Array.from(groups.values())});
+    } catch { return reply({error:'Não foi possível consultar os indicadores.'},503); }
+  }
+  if (!user || !['admin', 'marketing', 'diretoria'].includes(user.role)) {
     return reply({ error: 'Acesso restrito à equipe autorizada.' }, 403);
   }
 
