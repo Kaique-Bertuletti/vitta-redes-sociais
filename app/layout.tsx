@@ -5,15 +5,25 @@ import "./hub.css";
 import { Navigation } from "./navigation";
 
 export const metadata: Metadata = {
-  title: "Vitta Marketing Hub 2.5.3",
+  title: "Vitta Métricas Redes Sociais e Mkt Digital",
   description: "Desempenho do Instagram @vittaemsaopaulo",
   robots: { index: false, follow: false },
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
   return (
     <html lang="pt-BR" data-theme="light">
-      <body><Navigation/><div className="hub-content">{children}</div></body>
+      <body>
+        <Navigation />
+        <div className="hub-content">
+          {children}
+        </div>
+      </body>
     </html>
   );
 }
+
