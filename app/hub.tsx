@@ -1,5 +1,6 @@
 "use client";
 import PaidCampaigns from "./paid-campaigns";
+import MarketingActions from "./marketing-actions";
 import { useEffect, useState, type FormEvent } from "react";
 
 const E = ["Albóre Portal do Morumbi", "Auge Morumbi", "Auge Panamby", "Átrio São Paulo", "Lift Estação Freguesia", "Vitta Vila Prudente", "Zona Sul"];
@@ -69,7 +70,10 @@ const fromApi = (x: ApiLead): Row => ({
   appointment_count: x.appointment_count == null ? "" : String(x.appointment_count),
   first_contact_at: x.first_contact_at?.slice(0, 10) || ""
 });
-export default function Hub({ mode }: { mode: "overview" | Kind | "pipeline" }) {
+export default function Hub(props: { mode: "overview" | Kind | "pipeline" }) {
+  return props.mode === "actions" ? <MarketingActions /> : <LegacyHub {...props} />;
+}
+function LegacyHub({ mode }: { mode: "overview" | Kind | "pipeline" }) {
   const [db, setDb] = useState<DB | null>(null), [leads, setLeads] = useState<Row[]>([]), [leadsLoading, setLeadsLoading] = useState(false), [leadsError, setLeadsError] = useState("");
   const [emp, setEmp] = useState(""), [month, setMonth] = useState(""), [query, setQuery] = useState(""), [status, setStatus] = useState("");
   const [channel, setChannel] = useState(""), [modal, setModal] = useState<{ kind: Kind; row: Row } | null>(null);
