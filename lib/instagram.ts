@@ -1,3 +1,5 @@
+import { historicalStorySummary, HISTORICAL_STORIES } from "../app/publicacoes/story-history";
+
 // Busca os dados do Instagram da Vitta na API da Meta.
 // Roda só no servidor: o token nunca chega ao navegador de quem abre o painel.
 
@@ -49,6 +51,7 @@ export type Painel = {
   serie: Dia[];
   posts: Post[];
   postsNoPeriodo: number;
+  stories: StorySummary;
 };
 
 export class ErroInstagram extends Error {}
@@ -339,15 +342,57 @@ async function crescimentoPainel(p: Periodo, anterior: Periodo) {
   return { atual, anterior: passado, serie };
 }
 
+type StorySummary = { coletados: number | null; historicos: number | null; parcial: boolean };
+
+// Consulta exclusivamente identificadores e datas, no servidor. Nenhum token chega ao cliente.
+export async function storiesDoPeriodo(p: Periodo): Promise<StorySummary> {
+  const parcial = p.de <= HISTORICAL_STORIES.to && p.ate >= HISTORICAL_STORIES.from &&
+    !(p.de <= HISTORICAL_STORIES.from && p.ate >= HISTORICAL_STORIES.to);
+  try {
+    const url = process.env.SUPABASE_URL?.trim();
+    const key = process.env.SUPABASE_SECRET_KEY?.trim();
+    if (!url || !key || process.env.VERCEL_ENV !== "preview") throw new Error("Indisponível");
+    const rows = new Map<string, { id: string; date: string; format: string }>();
+    const endpoint = new URL("/rest/v1/instagram_stories", url);
+    endpoint.searchParams.set("select", "id,published_at");
+    endpoint.searchParams.set("published_at", `gte.${p.de}T00:00:00-03:00`);
+    endpoint.searchParams.append("published_at", `lt.${somarDias(p.ate, 1)}T00:00:00-03:00`);
+    endpoint.searchParams.set("order", "id.asc");
+    endpoint.searchParams.set("limit", "500");
+    for (let page = 0; page < 100; page++) {
+      const response = await fetch(endpoint, { headers: { apikey: key }, cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error("Stories indisponíveis");
+      const batch: { id: string; published_at: string }[] = await response.json();
+      if (!Array.isArray(batch)) throw new Error("Resposta inválida");
+      for (const r of batch) {
+        if (typeof r.id !== "string" || !Number.isFinite(Date.parse(r.published_at))) throw new Error("Registro inválido");
+        const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(r.published_at));
+        rows.set(r.id, { id: r.id, date, format: "Stories" });
+      }
+      if (!batch.length) {
+        const history = historicalStorySummary(p.de, p.ate, true, [...rows.values()]);
+        return { coletados: rows.size, historicos: history.addition, parcial };
+      }
+      const last = batch[batch.length - 1].id;
+      if (endpoint.searchParams.get("id") === `gt.${last}`) throw new Error("Paginação incompleta");
+      endpoint.searchParams.set("id", `gt.${last}`);
+    }
+    throw new Error("Paginação incompleta");
+  } catch {
+    return { coletados: null, historicos: null, parcial };
+  }
+}
+
 export async function carregarPainel(p: Periodo): Promise<Painel> {
   const anterior = periodoAnterior(p);
-  const [dadosPerfil, serie, atual, passado, posts, crescimento] = await Promise.all([
+  const [dadosPerfil, serie, atual, passado, posts, crescimento, stories] = await Promise.all([
     perfil(),
     serieDiaria(p),
     totaisDoPeriodo(p),
     totaisDoPeriodo(anterior),
     postsDoPeriodo(p),
     crescimentoPainel(p, anterior),
+    storiesDoPeriodo(p),
   ]);
   return {
     periodo: p,
@@ -360,5 +405,6 @@ export async function carregarPainel(p: Periodo): Promise<Painel> {
     serie,
     posts: posts.posts,
     postsNoPeriodo: posts.total,
+    stories,
   };
 }

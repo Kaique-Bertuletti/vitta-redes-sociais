@@ -240,6 +240,19 @@ async function Conteudo({ searchParams }: Props) {
           />
         </section>
 
+        <section className="painel">
+          <h2>Conteúdos publicados no período</h2>
+          <div className="kpis">
+            <Kpi rotulo="Feed e Reels (Meta)" valor={numero.format(painel.postsNoPeriodo)} />
+            <Kpi rotulo="Stories coletados" valor={painel.stories.coletados === null ? "—" : numero.format(painel.stories.coletados)} />
+            <Kpi rotulo="Stories históricos adicionais" valor={painel.stories.historicos === null || painel.stories.parcial ? "—" : numero.format(painel.stories.historicos)} />
+            <Kpi rotulo={painel.stories.parcial ? "Conteúdos identificados (parcial)" : "Total de conteúdos identificados"} valor={painel.stories.coletados === null || painel.stories.historicos === null ? "—" : numero.format(painel.postsNoPeriodo + painel.stories.coletados + painel.stories.historicos)} />
+          </div>
+          <p className="nota">Feed e Reels da consulta própria da Meta; Collabs recebidas podem não estar incluídas. Stories: coleta automática e levantamento manual de 74 publicações entre 01/11 e 26/11/2026, incluindo Black November, sem dupla contagem.</p>
+          {painel.stories.parcial && <p className="nota">O intervalo selecionado cobre apenas parte do levantamento manual. Selecione todo o período de 01/11 a 26/11 para contabilizá-lo; não há datas individuais disponíveis.</p>}
+          {painel.stories.coletados === null && <p className="nota" role="alert">Contagem de Stories indisponível. O total consolidado não foi estimado.</p>}
+        </section>
+
         <section className="painel growth-panel">
           <h2>Crescimento de seguidores</h2>
           <p className="nota">Dados da Meta · mesmo período selecionado acima. Traço indica dados indisponíveis.</p>
