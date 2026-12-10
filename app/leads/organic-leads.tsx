@@ -124,6 +124,8 @@ function LeadsContent({ role }: { role: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [detailed, setDetailed] = useState(false);
+  const [brokerFilter, setBrokerFilter] = useState('');
   const [project, setProject] = useState('');
   const [status, setStatus] = useState('');
   const [channel, setChannel] = useState('');
@@ -134,6 +136,7 @@ function LeadsContent({ role }: { role: string }) {
   const allowed = ['admin', 'marketing', 'diretoria'].includes(role);
   const canEdit = ['admin', 'marketing'].includes(role);
   const guest = !allowed;
+  const masked = guest && !detailed;
 
   async function load() {
     setLoading(true);
@@ -142,11 +145,13 @@ function LeadsContent({ role }: { role: string }) {
       if (!guest) { const session = await fetch('/api/editorial-login',{method:'PUT',cache:'no-store'}); if (!session.ok) throw new Error('Sessão indisponível.'); }
       const response = await fetch(guest ? '/api/organic-leads?public=1' : '/api/organic-leads', { cache: 'no-store' });
       const json = await response.json();
-      if (!response.ok || !Array.isArray(json.rows) || (guest && !Array.isArray(json.groups))) {
+      if (!response.ok || !Array.isArray(json.rows) || (guest && json.detailed !== true && !Array.isArray(json.groups))) {
         throw new Error(json.error || 'Falha na consulta dos leads.');
       }
-      if (guest) { setRows(json.rows); setGroups(json.groups); } else { setGroups([]); setRows(json.rows); }
+      setDetailed(guest && json.detailed === true);
+      setRows(json.rows); setGroups(guest && json.detailed !== true ? json.groups : []);
     } catch (cause) {
+      setDetailed(false);
       setRows([]);
       setGroups([]);
       setError(
@@ -162,26 +167,30 @@ function LeadsContent({ role }: { role: string }) {
   }, [role]);
 
   const projects = useMemo(
-    () => Array.from(new Set((guest ? groups : rows).map((row) => row.development))).sort(),
-    [rows, groups, guest],
+    () => Array.from(new Set((masked ? groups : rows).map((row) => row.development))).sort(),
+    [rows, groups, masked],
   );
 
+  const brokerName = (row: Lead) => row.broker?.trim() || 'Sem corretor atribuído';
+  const brokers = Array.from(new Set(rows.map(brokerName))).sort((a,b)=>a.localeCompare(b,'pt-BR'));
   const filtered = rows.filter(
     (row) =>
       (!project || row.development === project) &&
       (!status || row.status === status) &&
       (!channel || row.lead_channel === channel) &&
+      (masked || !brokerFilter || brokerName(row) === brokerFilter) &&
       (!query ||
-        (guest ? row.development.toLowerCase().includes(query.toLowerCase()) : [
+        (masked ? row.development.toLowerCase().includes(query.toLowerCase()) : [
           row.name,
           row.phone || '',
+          row.email || '',
           row.development,
           row.broker || '',
           row.nave_uuid || '',
         ].some((value) => value.toLowerCase().includes(query.toLowerCase())))),
   );
 
-  const metricRows = guest ? groups.filter(g => (!project || g.development === project) && (!status || g.status === status) && (!channel || g.lead_channel === channel) && (!query || g.development.toLowerCase().includes(query.toLowerCase()))) : filtered.map(r=>({development:r.development,lead_channel:r.lead_channel,status:r.status,count:1,vgv:Number(r.sale_value || 0)}));
+  const metricRows = masked ? groups.filter(g => (!project || g.development === project) && (!status || g.status === status) && (!channel || g.lead_channel === channel) && (!query || g.development.toLowerCase().includes(query.toLowerCase()))) : filtered.map(r=>({development:r.development,lead_channel:r.lead_channel,status:r.status,count:1,vgv:Number(r.sale_value || 0)}));
   const count = (items: typeof metricRows) => items.reduce((n,r)=>n+r.count,0);
   const digital = metricRows.filter(r=>r.lead_channel !== 'plantao_visit');
   const visits = metricRows.filter(r=>r.lead_channel === 'plantao_visit');
@@ -333,7 +342,7 @@ function LeadsContent({ role }: { role: string }) {
           </button>
           <input
             aria-label="Buscar lead"
-            placeholder={guest ? "Buscar empreendimento" : "Buscar nome, telefone, corretor ou UUID NAVE"}
+            placeholder={masked ? "Buscar empreendimento" : "Buscar nome, telefone, e-mail ou corretor"}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -359,6 +368,10 @@ function LeadsContent({ role }: { role: string }) {
               </option>
             ))}
           </select>
+          {!masked && <select aria-label="Corretor responsável" value={brokerFilter} onChange={e=>setBrokerFilter(e.target.value)}>
+            <option value="">Todos os corretores</option>
+            {brokers.map(b=><option key={b} value={b}>{b}</option>)}
+          </select>}
           <select
             aria-label="Status"
             value={status}
@@ -461,9 +474,21 @@ function LeadsContent({ role }: { role: string }) {
             </div>
           </section>
 
+          {!masked && <section className="hub-panel">
+            <h2>Desempenho por corretor</h2>
+            <p className="leads-muted">Resultados dos leads filtrados, agrupados pelo corretor registrado. Conversão = vendas confirmadas / leads.</p>
+            <div className="hub-table"><table><thead><tr><th>Corretor</th><th>Leads</th><th>Vendas</th><th>Conversão</th><th>VGV confirmado</th></tr></thead><tbody>
+              {Array.from(new Set(filtered.map(brokerName))).sort((a,b)=>a.localeCompare(b,'pt-BR')).map(b=>{
+                const assigned=filtered.filter(r=>brokerName(r)===b);
+                const sales=assigned.filter(r=>r.status==='Venda realizada');
+                return <tr key={b}><td>{b}</td><td>{assigned.length}</td><td>{sales.length}</td><td>{(sales.length/assigned.length*100).toFixed(1).replace('.',',')}%</td><td>{brl(sales.reduce((n,r)=>n+Number(r.sale_value||0),0))}</td></tr>;
+              })}
+            </tbody></table></div>
+          </section>}
           <section className="hub-panel">
             <h2>Acompanhamento individual</h2>
-            {guest && <p className="leads-muted">Consulta sem login. Identificação e contatos reservados à equipe autorizada.</p>}
+            {masked && <p className="leads-muted">Identificação e contatos reservados à equipe autorizada.</p>}
+            {guest && detailed && <p className="leads-muted">Consulta interna do Preview protegido. Entre para gerenciar os registros.</p>}
             <div className="hub-table">
               <table>
                 <thead>
@@ -472,12 +497,15 @@ function LeadsContent({ role }: { role: string }) {
                       'Lead',
                       'Categoria',
                       'Telefone',
+                      'E-mail',
                       'Interesse',
+                      'Cadastro',
                       'Captação',
                       'Corretor',
                       'Etapa',
                       'Atendimentos',
                       'Agendamentos',
+                      'VGV',
                       'Ação',
                     ].map((title) => (
                       <th key={title}>{title}</th>
@@ -497,10 +525,12 @@ function LeadsContent({ role }: { role: string }) {
                         )}
                       </td>
                       <td>{channelLabel(row.lead_channel)}</td>
-                      <td>{guest ? 'Reservado' : row.phone || 'Não informado'}</td>
+                      <td>{masked ? 'Reservado' : row.phone || 'Não informado'}</td>
+                      <td>{masked ? 'Reservado' : row.email || 'Não informado'}</td>
                       <td>{row.development}</td>
-                      <td>{guest ? 'Reservado' : fmt(row.captured_at)}</td>
-                      <td>{guest ? 'Reservado' : row.broker || 'A definir'}</td>
+                      <td>{masked ? 'Reservado' : fmt(row.created_at)}</td>
+                      <td>{masked ? 'Reservado' : fmt(row.captured_at)}</td>
+                      <td>{masked ? 'Reservado' : brokerName(row)}</td>
                       <td>
                         <span
                           className={`leads-status ${
@@ -516,6 +546,7 @@ function LeadsContent({ role }: { role: string }) {
                       </td>
                       <td>{row.attendance_count ?? '—'}</td>
                       <td>{row.appointment_count ?? '—'}</td>
+                      <td>{masked ? 'Reservado' : row.status === 'Venda realizada' && row.sale_value != null ? brl(Number(row.sale_value)) : '—'}</td>
                       <td>
                         {guest ? <span>Consulta</span> : <button
                           className="secondary"

@@ -108,7 +108,7 @@ function periodoAnterior(p: Periodo): Periodo {
 // ---------- chamadas à API ----------
 
 function credenciais() {
-  const token = process.env.INSTAGRAM_PREVIEW_ACCESS_TOKEN?.trim() || process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
+  const token = (process.env.VERCEL_ENV === "preview" ? process.env.INSTAGRAM_PREVIEW_ACCESS_TOKEN : process.env.INSTAGRAM_ACCESS_TOKEN)?.trim();
   const conta = process.env.INSTAGRAM_ACCOUNT_ID?.trim();
   if (!token || !conta) {
     throw new ErroInstagram(
@@ -351,7 +351,7 @@ export async function storiesDoPeriodo(p: Periodo): Promise<StorySummary> {
   try {
     const url = process.env.SUPABASE_URL?.trim();
     const key = process.env.SUPABASE_SECRET_KEY?.trim();
-    if (!url || !key || !["preview", "production"].includes(process.env.VERCEL_ENV ?? "")) throw new Error("Indisponível");
+    if (!url || !key || process.env.VERCEL_ENV !== "preview") throw new Error("Indisponível");
     const rows = new Map<string, { id: string; date: string; format: string }>();
     const endpoint = new URL("/rest/v1/instagram_stories", url);
     endpoint.searchParams.set("select", "id,published_at");
