@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./painel.css";
 import "./hub.css";
+import "./presentation.css";
+import { PresentationControls } from "./presentation-controls";
 import { Navigation } from "./navigation";
 
 export const metadata: Metadata = {
@@ -16,10 +18,11 @@ export default function RootLayout({
   children: ReactNode;
 }) {
   return (
-    <html lang="pt-BR" data-theme="light">
+    <html lang="pt-BR" data-theme="light" suppressHydrationWarning>
       <body>
         <Navigation />
         <div className="hub-content">
+          <PresentationControls />
           {children}
         </div>
       </body>

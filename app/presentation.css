@@ -1,0 +1,39 @@
+.presentation-controls{display:flex;justify-content:flex-end;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 30px;background:var(--bg);color:var(--text);font:600 13px Montserrat,Arial,sans-serif}
+.presentation-controls button{font:inherit;border:1px solid #0071b4;border-radius:7px;padding:10px 14px;background:var(--surface);color:var(--heading);cursor:pointer}
+.presentation-controls button:focus-visible{outline:3px solid #ffdd00;outline-offset:2px}
+:root[data-theme="presentation"]{color-scheme:dark;--bg:#202b35;--surface:#344451;--surface-alt:#283743;--text:#f7fafc;--heading:#fff;--text-muted:#d7e4ec;--accent:#55baef;--accent-text:#a9ddff;--border:#657886;--positivo:#9ae8b6;--negativo:#ffb1a9;--serie-1:#55baef;--serie-2:#ffe17a;--serie-3:#a9ddff;--serie-4:#9ae8b6;--serie-5:#ffb1a9;--serie-6:#fff;--metric-gain:#9ae8b6;--metric-loss:#ffb1a9;--metric-blue:#55baef;--gb-font-texto:Montserrat,Arial,sans-serif;--gb-font-titulo:Montserrat,Arial,sans-serif;--gb-titulo-stretch:100%;--gb-titulo-tracking:0;--logo-claro-display:none;--logo-escuro-display:block}
+:root[data-theme="presentation"] body{background:var(--bg);color:var(--text);font-weight:500}
+:root[data-theme="presentation"] .hub-nav{background:#18242e;border-right:1px solid var(--border)}
+:root[data-theme="presentation"] .hub-main header{background:#304b60;border:1px solid #708a9c}
+:root[data-theme="presentation"] :is(.hub-card,.hub-panel,.hub-modal form,.ed-dialog,.paid-gallery,.paid-picker,.ed-bulk,.hub-lane,.ed-day,.hub-day,.ed-ad){background:var(--surface);color:var(--text);border-color:var(--border)}
+:root[data-theme="presentation"] :is(.hub-card strong,.growth-track b,.ed-performance h3,.ed-performance h4,.ed-ranking h3,.ed-bulk h3){color:#fff}
+:root[data-theme="presentation"] .hub-card.gain strong{color:var(--metric-gain)}
+:root[data-theme="presentation"] .hub-card.loss strong{color:var(--metric-loss)}
+:root[data-theme="presentation"] :is(.metric-toolbar,.metric-heading,.metric-previous,.metric-trend,.ed-muted,.leads-muted,.ed-calendar>b,.paid-picker small,.paid-gallery small){color:var(--text-muted)}
+:root[data-theme="presentation"] :is(.hub-main input,.hub-main select,.hub-main textarea,.hub-main .secondary,.hub-lane button,.metric-refresh,.hub-main .metric-refresh,.presentation-controls button){background:#283743;color:#fff;border:1px solid #7895a9}
+:root[data-theme="presentation"] .hub-main button:not(.secondary):not(.ed-event){background:#176695;color:#fff}
+:root[data-theme="presentation"] :is(.hub-note,.paid-alert){background:#4a4127;color:#fff4ce;border-color:#ffe17a}
+:root[data-theme="presentation"] :is(.hub-table th,.hub-table td,.growth-row,.ed-bulk-list label,.ed-performance){border-color:var(--border)}
+:root[data-theme="presentation"] .hub-table th{background:#253540;color:#fff;font-weight:700}
+:root[data-theme="presentation"] .hub-table tbody tr:nth-child(even){background:#283743}
+:root[data-theme="presentation"] .hub-table :is(th,td){font-size:14px;line-height:1.5}
+:root[data-theme="presentation"] :is(.hub-bar,.ed-track){background:#1c2933}
+:root[data-theme="presentation"] .hub-bar span{background:#55baef}
+:root[data-theme="presentation"] .hub-main h1{font-size:clamp(27px,3vw,36px)}
+:root[data-theme="presentation"] .hub-main h2{font-size:clamp(19px,2vw,25px)}
+:root[data-theme="presentation"] :is(.hub-card strong,.kpi .valor){font-size:clamp(25px,3vw,38px);font-weight:800}
+:root[data-theme="presentation"] :is(.kpi .rotulo,.metric-card>span,.metric-heading){font-size:14px;font-weight:600}
+:root[data-theme="presentation"] .grafico .grade{stroke:#718491}
+:root[data-theme="presentation"] .grafico .eixo{font-weight:600;font-size:15px}
+:root[data-theme="presentation"] .ed .ed-out{background:#283743;color:#c5d1d9}
+:root[data-theme="presentation"] .ed .ed-today{background:#274d65}
+:root[data-theme="presentation"] .ed button.ed-event{background:#405360;color:#fff}
+:root[data-theme="presentation"] .ed button.ed-planned{background:#4a4127;border-color:#ffe17a}
+:root[data-theme="presentation"] .ed .ed-theme{color:#ffe17a!important;font-size:12px}
+:root[data-theme="presentation"] .ed :is(.ed-event-title,.ed-event small){color:#fff;font-size:12px}
+:root[data-theme="presentation"] .leads-real .hub-modal form{color:var(--text)}
+:root[data-theme="presentation"] :is(.paid-gallery-image,.paid-thumb){background:#283743}
+:root[data-theme="presentation"] :is(.leads-status,.paid-status){color:#172c3c}
+:root[data-theme="presentation"] .intervalo button{background:#176695;color:#fff;border-color:#7895a9}
+:root[data-theme="presentation"] .post-numeros dd{font-size:18px}
+@media(max-width:800px){.presentation-controls{padding:10px 14px;justify-content:flex-start}}

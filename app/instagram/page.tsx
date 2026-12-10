@@ -243,12 +243,13 @@ async function Conteudo({ searchParams }: Props) {
         <section className="painel">
           <h2>Conteúdos publicados no período</h2>
           <div className="kpis">
-            <Kpi rotulo="Feed e Reels (Meta)" valor={numero.format(painel.postsNoPeriodo)} />
+            <Kpi rotulo="Feed e Reels identificados" valor={numero.format(painel.postsNoPeriodo)} />
+            <Kpi rotulo="Collabs recebidas identificadas" valor={numero.format(painel.collabsNoPeriodo)} />
             <Kpi rotulo="Stories coletados" valor={painel.stories.coletados === null ? "—" : numero.format(painel.stories.coletados)} />
-            <Kpi rotulo="Stories históricos adicionais" valor={painel.stories.historicos === null || painel.stories.parcial ? "—" : numero.format(painel.stories.historicos)} />
-            <Kpi rotulo={painel.stories.parcial ? "Conteúdos identificados (parcial)" : "Total de conteúdos identificados"} valor={painel.stories.coletados === null || painel.stories.historicos === null ? "—" : numero.format(painel.postsNoPeriodo + painel.stories.coletados + painel.stories.historicos)} />
+            <Kpi rotulo="Stories históricos adicionais" valor={painel.stories.historicos === null || (painel.stories.parcial || !painel.collabsConsultaCompleta || !painel.postsConsultaCompleta) ? "—" : numero.format(painel.stories.historicos)} />
+            <Kpi rotulo={(painel.stories.parcial || !painel.collabsConsultaCompleta || !painel.postsConsultaCompleta) ? "Conteúdos identificados (parcial)" : "Total de conteúdos identificados"} valor={painel.stories.coletados === null || painel.stories.historicos === null ? "—" : numero.format(painel.postsNoPeriodo + painel.stories.coletados + painel.stories.historicos)} />
           </div>
-          <p className="nota">Feed e Reels da consulta própria da Meta; Collabs recebidas podem não estar incluídas. Stories: coleta automática e levantamento manual de 74 publicações entre 01/11 e 26/11/2026, incluindo Black November, sem dupla contagem.</p>
+          <p className="nota">Feed e Reels identificados pela consulta própria e pela consulta de Collabs recebidas, sem duplicação. {!painel.collabsConsultaCompleta || !painel.postsConsultaCompleta ? "Consulta de publicações parcial; pode haver conteúdos ausentes." : ""} Os Insights gerais da conta não são somados aos resultados de Collabs. Stories: coleta automática e levantamento manual de 74 publicações entre 01/11 e 26/11/2026, incluindo Black November, sem dupla contagem.</p>
           {painel.stories.parcial && <p className="nota">O intervalo selecionado cobre apenas parte do levantamento manual. Selecione todo o período de 01/11 a 26/11 para contabilizá-lo; não há datas individuais disponíveis.</p>}
           {painel.stories.coletados === null && <p className="nota" role="alert">Contagem de Stories indisponível. O total consolidado não foi estimado.</p>}
         </section>
@@ -294,18 +295,16 @@ async function Conteudo({ searchParams }: Props) {
         </section>
 
         <section className="painel">
-          <h2>Posts do período</h2>
+          <h2>Top 10 · Publicações com maior engajamento</h2>
           {posts.length === 0 ? (
-            <p className="vazio">Nenhum post publicado neste período. Escolha um intervalo maior para ver os posts.</p>
+            <p className="vazio">Nenhuma publicação com total de interações disponível neste período.</p>
           ) : (
             <>
               <p className="nota">
-                {painel.postsNoPeriodo > posts.length
-                  ? `Os ${posts.length} posts mais recentes de ${painel.postsNoPeriodo} publicados, do mais visto para o menos visto.`
-                  : `${posts.length} ${posts.length === 1 ? "post publicado" : "posts publicados"}, do mais visto para o menos visto.`}
+                {`${posts.length} de ${painel.postsComInteracoes} publicações com total de interações disponível (${painel.postsNoPeriodo} identificadas). Ordenadas pelo engajamento acumulado dos posts publicados no período. Collabs com dados incompletos não entram no ranking.`}
               </p>
               <ol className="posts">
-                {posts.map((post) => (
+                {posts.map((post, i) => (
                   <li key={post.id} className="post">
                     <a href={post.link} target="_blank" rel="noreferrer" className="post-imagem">
                       {post.imagem ? (
@@ -317,7 +316,7 @@ async function Conteudo({ searchParams }: Props) {
                     </a>
                     <div className="post-corpo">
                       <div className="post-meta">
-                        <span className="post-tipo">{post.tipo}</span>
+                        <span className="post-tipo">#{i+1} · {post.tipo}{post.collab ? " · Collab" : ""}</span>
                         <span>{dataPost(post.data)}</span>
                       </div>
                       <p className="post-legenda">{post.legenda || "Sem legenda"}</p>
@@ -332,7 +331,7 @@ async function Conteudo({ searchParams }: Props) {
                         </div>
                         <div>
                           <dt>Interações</dt>
-                          <dd>{numero.format(post.interacoes ?? post.curtidas + post.comentarios)}</dd>
+                          <dd>{post.interacoes === null ? "—" : numero.format(post.interacoes)}</dd>
                         </div>
                       </dl>
                     </div>

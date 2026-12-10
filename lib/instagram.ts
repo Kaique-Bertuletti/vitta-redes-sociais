@@ -34,6 +34,7 @@ export type Post = {
   visualizacoes: number | null;
   alcance: number | null;
   interacoes: number | null;
+  collab?: boolean;
 };
 
 export type Periodo = { de: string; ate: string; dias: number };
@@ -51,6 +52,10 @@ export type Painel = {
   serie: Dia[];
   posts: Post[];
   postsNoPeriodo: number;
+  collabsNoPeriodo: number;
+  collabsConsultaCompleta: boolean;
+  postsConsultaCompleta: boolean;
+  postsComInteracoes: number;
   stories: StorySummary;
 };
 
@@ -129,6 +134,7 @@ async function chamar<T>(caminho: string, params: Record<string, string>, revali
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
     next: { revalidate: revalidar },
+    signal: AbortSignal.timeout(8000),
   });
   const json = (await res.json()) as T & RespostaErro;
   if (!res.ok || json.error) {
@@ -226,6 +232,10 @@ type MidiaBruta = {
   media_url?: string;
   like_count?: number;
   comments_count?: number;
+  total_views_count?: number;
+  shares_count?: number;
+  saved_count?: number;
+  username?: string;
 };
 
 type InsightsDaMidia = { data: { name: string; values?: { value: number }[]; total_value?: { value: number } }[] };
@@ -257,12 +267,13 @@ function nomeDoTipo(m: MidiaBruta): string {
   return "Foto";
 }
 
-async function postsDoPeriodo(p: Periodo): Promise<{ posts: Post[]; total: number }> {
+async function postsDoPeriodo(p: Periodo): Promise<{ posts: Post[]; total: number; collabs: number; collabsComplete: boolean; ownComplete: boolean; rankedCount: number }> {
   const { conta } = credenciais();
   const desde = inicioDoDia(p.de) * 1000;
   const ate = inicioDoDia(somarDias(p.ate, 1)) * 1000;
   const encontrados: MidiaBruta[] = [];
   let cursor: string | undefined;
+  let ownComplete = false;
 
   for (let pagina = 0; pagina < 6; pagina++) {
     const params: Record<string, string> = {
@@ -281,25 +292,51 @@ async function postsDoPeriodo(p: Periodo): Promise<{ posts: Post[]; total: numbe
       if (t >= desde && t < ate) encontrados.push(m);
     }
     const maisAntigo = json.data.at(-1);
-    if (!json.paging?.next || !maisAntigo || Date.parse(maisAntigo.timestamp) < desde) break;
+    if (!json.paging?.next || !maisAntigo || Date.parse(maisAntigo.timestamp) < desde) { ownComplete = true; break; }
     cursor = json.paging.cursors?.after;
   }
 
-  const recentes = encontrados.slice(0, 12);
-  const metricas = await emLotes(recentes, 6, (m) => metricasDoPost(m.id));
-  const posts: Post[] = recentes.map((m, i) => ({
-    id: m.id,
-    legenda: (m.caption ?? "").replace(/\s+/g, " ").trim(),
-    tipo: nomeDoTipo(m),
-    data: m.timestamp,
-    link: m.permalink,
-    imagem: m.thumbnail_url ?? m.media_url,
-    curtidas: m.like_count ?? 0,
-    comentarios: m.comments_count ?? 0,
-    ...metricas[i],
-  }));
-  posts.sort((a, b) => (b.visualizacoes ?? -1) - (a.visualizacoes ?? -1));
-  return { posts, total: encontrados.length };
+  // Reutiliza a consulta de colaboração já empregada pelo calendário.
+  // Os resultados de uma publicação compartilhada não são exclusivos da Vitta.
+  const code = (m: MidiaBruta) => m.permalink?.match(/^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/([\w-]+)\/?(?:\?.*)?$/)?.[1];
+  const unique = new Map<string, MidiaBruta>();
+  for (const m of encontrados) unique.set(code(m) || m.id, m);
+  const shared = new Map<string, MidiaBruta>();
+  let collabsComplete = false;
+  try {
+    let after: string | undefined;
+    const visited = new Set<string>();
+    for (let page = 0; page < 6; page++) {
+      const params: Record<string, string> = {fields:'id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,username,like_count,comments_count,total_views_count,shares_count,saved_count',limit:'50'};
+      if (after) params.after = after;
+      type Page = {data: MidiaBruta[]; paging?: {next?: string; cursors?: {after?: string}}};
+      let result: Page;
+      try { result = await chamar<Page>(`${conta}/collaborative_media`, params, 900); }
+      catch { params.fields = 'id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,username'; result = await chamar<Page>(`${conta}/collaborative_media`, params, 900); }
+      for (const m of result.data) {
+        const t = Date.parse(m.timestamp); const key = code(m);
+        if (key && t >= desde && t < ate && m.username?.toLowerCase() !== 'vittaemsaopaulo' && ['FEED','REELS'].includes(m.media_product_type || '')) shared.set(key, m);
+      }
+      if (!result.paging?.next) { collabsComplete = true; break; }
+      after = result.paging.cursors?.after;
+      if (!after || visited.has(after)) break;
+      visited.add(after);
+    }
+  } catch { /* mantém os resultados próprios e sinaliza consulta parcial */ }
+  for (const [key,m] of shared) if (!unique.has(key) && ![...unique.values()].some(x => x.id === m.id)) unique.set(key,m);
+  const all = [...unique.entries()];
+  const valid = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const posts = await emLotes(all, 8, async ([key,m]): Promise<Post> => {
+    const collab = shared.has(key) || [...shared.values()].some(x => x.id === m.id);
+    const own = encontrados.some(x => x.id === m.id);
+    const cm = shared.get(key) || m;
+    const parts = [cm.like_count,cm.comments_count,cm.shares_count,cm.saved_count];
+    const sharedTotal = parts.every(valid) ? (parts as number[]).reduce((a,b)=>a+b,0) : null;
+    const metrics = own ? await metricasDoPost(m.id) : {visualizacoes:valid(cm.total_views_count)?cm.total_views_count:null,alcance:null,interacoes:sharedTotal};
+    return {id:m.id,legenda:(m.caption ?? '').replace(/\s+/g,' ').trim(),tipo:nomeDoTipo(m),data:m.timestamp,link:m.permalink,imagem:m.thumbnail_url ?? m.media_url,curtidas:m.like_count ?? 0,comentarios:m.comments_count ?? 0,...metrics,collab};
+  });
+  const ranked = posts.filter(m=>valid(m.interacoes)).sort((a,b)=>(b.interacoes ?? 0)-(a.interacoes ?? 0)||b.data.localeCompare(a.data));
+  return {posts:ranked.slice(0,10),total:all.length,collabs:posts.filter(p=>p.collab).length,collabsComplete,ownComplete,rankedCount:ranked.length};
 }
 
 // Cada consulta usa um intervalo sem sobreposicao. Ausencia de categoria nao vira zero.
@@ -405,6 +442,10 @@ export async function carregarPainel(p: Periodo): Promise<Painel> {
     serie,
     posts: posts.posts,
     postsNoPeriodo: posts.total,
+    collabsNoPeriodo: posts.collabs,
+    collabsConsultaCompleta: posts.collabsComplete,
+    postsConsultaCompleta: posts.ownComplete,
+    postsComInteracoes: posts.rankedCount,
     stories,
   };
 }
